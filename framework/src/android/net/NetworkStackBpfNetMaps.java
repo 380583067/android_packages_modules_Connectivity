@@ -19,12 +19,14 @@ package android.net;
 import static android.net.BpfNetMapsConstants.CONFIGURATION_MAP_PATH;
 import static android.net.BpfNetMapsConstants.DATA_SAVER_ENABLED_MAP_PATH;
 import static android.net.BpfNetMapsConstants.UID_OWNER_MAP_PATH;
+import static android.net.ConnectivityManager.FIREWALL_RULE_ALLOW;
 
 import android.annotation.NonNull;
 import android.annotation.RequiresApi;
 import android.os.Build;
 import android.os.ServiceSpecificException;
 import android.system.ErrnoException;
+import android.util.Log;
 
 import com.android.internal.annotations.VisibleForTesting;
 import com.android.modules.utils.build.SdkLevel;
@@ -97,7 +99,12 @@ public class NetworkStackBpfNetMaps {
                 return new BpfMap<>(CONFIGURATION_MAP_PATH, BpfMap.BPF_F_RDONLY,
                         S32.class, U32.class);
             } catch (ErrnoException e) {
-                throw new IllegalStateException("Cannot open configuration map", e);
+                // [mocha 2026-12-01] On this 3.10 kernel the 32-bit bpf() syscall is
+                // stubbed to ENOSYS, so every BpfMap open fails. Degrade to null instead
+                // of throwing: the callers fall back to safe defaults, and the network
+                // stack survives instead of crashing (and taking system_server with it).
+                Log.w(TAG, "Cannot open configuration map, BPF unavailable: " + e);
+                return null;
             }
         }
 
@@ -107,7 +114,8 @@ public class NetworkStackBpfNetMaps {
                 return new BpfMap<>(UID_OWNER_MAP_PATH, BpfMap.BPF_F_RDONLY,
                         S32.class, UidOwnerValue.class);
             } catch (ErrnoException e) {
-                throw new IllegalStateException("Cannot open uid owner map", e);
+                Log.w(TAG, "Cannot open uid owner map, BPF unavailable: " + e);
+                return null;
             }
         }
 
@@ -117,7 +125,8 @@ public class NetworkStackBpfNetMaps {
                 return new BpfMap<>(DATA_SAVER_ENABLED_MAP_PATH, BpfMap.BPF_F_RDONLY, S32.class,
                         U8.class);
             } catch (ErrnoException e) {
-                throw new IllegalStateException("Cannot open data saver enabled map", e);
+                Log.w(TAG, "Cannot open data saver enabled map, BPF unavailable: " + e);
+                return null;
             }
         }
     }
@@ -132,6 +141,7 @@ public class NetworkStackBpfNetMaps {
      *                                  cause of the failure.
      */
     public boolean isChainEnabled(final int chain) {
+        if (mConfigurationMap == null) return false;
         return BpfNetMapsUtils.isChainEnabled(mConfigurationMap, chain);
     }
 
@@ -147,6 +157,7 @@ public class NetworkStackBpfNetMaps {
      *                                  cause of the failure.
      */
     public int getUidRule(final int chain, final int uid) {
+        if (mUidOwnerMap == null) return FIREWALL_RULE_ALLOW;
         return BpfNetMapsUtils.getUidRule(mUidOwnerMap, chain, uid);
     }
 
@@ -164,6 +175,7 @@ public class NetworkStackBpfNetMaps {
      * @hide
      */
     public boolean isUidNetworkingBlocked(final int uid, boolean isNetworkMetered) {
+        if (mConfigurationMap == null) return false;
         return BpfNetMapsUtils.isUidNetworkingBlocked(uid, isNetworkMetered,
                 mConfigurationMap, mUidOwnerMap, mDataSaverEnabledMap);
     }
@@ -182,6 +194,7 @@ public class NetworkStackBpfNetMaps {
      *                                  cause of the failure.
      */
     public boolean getDataSaverEnabled() {
+        if (mDataSaverEnabledMap == null) return false;
         return BpfNetMapsUtils.getDataSaverEnabled(mDataSaverEnabledMap);
     }
 }

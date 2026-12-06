@@ -106,7 +106,17 @@ class BpfMapRO {
 
   protected:
     void abortOnMismatch(bool writable) const {
-        if (!mMapFd.ok()) Abort(errno, "mMapFd %d is not valid", mMapFd.get());
+        if (!mMapFd.ok()) {
+            // 3.10 kernels have no BPF map support at all, so the fd is always
+            // invalid. Log and return instead of aborting: callers then fail
+            // through the normal Result<> error path rather than taking down
+            // system_server. ALOGE is not usable here, BpfMap.h is also built
+            // into libraries that do not link liblog (e.g. dns_helper).
+            fprintf(stderr, "BpfMapRO: mMapFd %d is not valid (errno=%d); "
+                    "kernel may lack BPF map support\n", mMapFd.get(), errno);
+            fflush(stderr);
+            return;
+        }
         if (isAtLeastKernelVersion(4, 14)) {
             int flags = bpfGetFdMapFlags(mMapFd);
             if (flags < 0) Abort(errno, "bpfGetFdMapFlags fail: flags=%d", flags);

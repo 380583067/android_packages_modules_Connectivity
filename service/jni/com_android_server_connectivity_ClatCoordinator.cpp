@@ -101,6 +101,17 @@ static void verifyClatPerms() {
     // We might run as part of tests instead of as part of system server
     if (getuid() != AID_SYSTEM) return;
 
+    // [mocha 2026-12-06] The checks below are mainline-Tethering build sanity
+    // checks; any mismatch sets `fatal` and abort()s, taking system_server down
+    // with it during boot. The legacy 3.10 kernel has no BPF support, so the
+    // pinned clat programs/maps never exist, and this build also ships no clatd
+    // binary. Both are legitimately absent here, so skip verification entirely
+    // when clat BPF was never pinned.
+    if (access("/sys/fs/bpf/net_shared/prog_clatd_schedcls_egress4_clat_rawip", F_OK) != 0) {
+        ALOGI("clat BPF objects are not pinned; skipping clat permission verification");
+        return;
+    }
+
     // First verify the clatd directory and binary,
     // since this is built into the apex file system image,
     // failures here are 99% likely to be build problems.
